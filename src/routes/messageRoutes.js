@@ -1,0 +1,10 @@
+const express    = require('express');
+const router     = express.Router();
+const { protect } = require('../middleware/auth');
+const { getConversation, sendMessage, getInbox } = require('../controllers/messageController');
+
+router.get('/',           protect, getInbox);
+router.get('/:userId',    protect, getConversation);
+router.post('/:userId',   protect, sendMessage);
+
+module.exports = router;
