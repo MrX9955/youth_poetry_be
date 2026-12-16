@@ -139,8 +139,8 @@ exports.googleLogin = async (req, res, next) => {
       user = await User.create({
         googleId,
         email,
-        firstName: given_name || '',
-        lastName: family_name || '',
+        firstName: given_name || email.split('@')[0] || 'Poet',
+        lastName:  family_name || '.',
         avatar: picture || '',
         isGoogleUser: true,
         isVerified: true,
