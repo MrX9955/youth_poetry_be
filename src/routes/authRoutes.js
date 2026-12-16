@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const {
-  register, login, googleLogin, getMe,
+  register, login, googleLogin, googleSignup, getMe,
   updateProfile, forgotPassword, resetPassword, changePassword,
   getUsers, toggleFollow, getFollowing, getUserProfile,
 } = require('../controllers/authController');
@@ -11,6 +11,7 @@ const { uploadDocument, uploadImage } = require('../config/cloudinary');
 router.post('/register', uploadDocument.single('document'), register);
 router.post('/login', login);
 router.post('/google', googleLogin);
+router.post('/google-signup', googleSignup);
 router.get('/me', protect, getMe);
 router.get('/users', protect, getUsers);
 router.get('/following', protect, getFollowing);

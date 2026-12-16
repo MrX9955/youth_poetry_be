@@ -108,7 +108,7 @@ exports.login = async (req, res, next) => {
   }
 };
 
-// @route  POST /api/auth/google
+// @route  POST /api/auth/google        — LOGIN only (account must exist)
 exports.googleLogin = async (req, res, next) => {
   try {
     const { credential } = req.body;
@@ -126,28 +126,69 @@ exports.googleLogin = async (req, res, next) => {
 
     let user = await User.findOne({ $or: [{ googleId }, { email }] });
 
+    if (!user) {
+      return res.status(403).json({
+        success: false,
+        message: 'No account found. Please sign up first using the Sign Up page.',
+      });
+    }
+
+    // Link Google to existing email account if not already linked
+    if (!user.googleId) {
+      user.googleId = googleId;
+      user.isGoogleUser = true;
+      if (picture && !user.avatar) user.avatar = picture;
+      await user.save();
+    }
+
+    sendTokenResponse(user, 200, res);
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @route  POST /api/auth/google-signup — SIGNUP only (creates new account)
+exports.googleSignup = async (req, res, next) => {
+  try {
+    const { credential } = req.body;
+    if (!credential) {
+      return res.status(400).json({ success: false, message: 'Google credential required' });
+    }
+
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+
+    const payload = ticket.getPayload();
+    const { sub: googleId, email, given_name, family_name, picture } = payload;
+
+    // If account already exists just log them in
+    let user = await User.findOne({ $or: [{ googleId }, { email }] });
+
     if (user) {
-      // Link google if not already linked
+      // Link Google if not already
       if (!user.googleId) {
         user.googleId = googleId;
         user.isGoogleUser = true;
         if (picture && !user.avatar) user.avatar = picture;
         await user.save();
       }
-    } else {
-      // New user via Google
-      user = await User.create({
-        googleId,
-        email,
-        firstName: given_name || email.split('@')[0] || 'Poet',
-        lastName:  family_name || '.',
-        avatar: picture || '',
-        isGoogleUser: true,
-        isVerified: true,
-      });
+      return sendTokenResponse(user, 200, res);
     }
 
-    sendTokenResponse(user, 200, res);
+    // Create new account
+    user = await User.create({
+      googleId,
+      email,
+      firstName: given_name || email.split('@')[0] || 'Poet',
+      lastName:  family_name || '.',
+      avatar:    picture || '',
+      isGoogleUser: true,
+      isVerified:   true,
+    });
+
+    sendTokenResponse(user, 201, res);
   } catch (err) {
     next(err);
   }
