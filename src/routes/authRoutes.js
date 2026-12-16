@@ -4,11 +4,14 @@ const {
   register, login, googleLogin, googleSignup, getMe,
   updateProfile, forgotPassword, resetPassword, changePassword,
   getUsers, toggleFollow, getFollowing, getUserProfile,
+  sendOtp, verifyOtp,
 } = require('../controllers/authController');
 const { protect } = require('../middleware/auth');
 const { uploadDocument, uploadImage } = require('../config/cloudinary');
 
-router.post('/register', uploadDocument.single('document'), register);
+router.post('/send-otp', sendOtp);
+router.post('/verify-otp', verifyOtp);
+router.post('/register', register);
 router.post('/login', login);
 router.post('/google', googleLogin);
 router.post('/google-signup', googleSignup);

@@ -8,6 +8,88 @@ const { invalidateUserCache } = require('../middleware/auth');
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
+// ── In-memory OTP store ────────────────────────────────────────
+// { email: { otp, expiresAt, verified } }
+const otpStore = new Map();
+
+const getTransporter = () => nodemailer.createTransport({
+  host: process.env.EMAIL_HOST,
+  port: Number(process.env.EMAIL_PORT) || 587,
+  secure: false,
+  auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
+});
+
+// @route  POST /api/auth/send-otp
+exports.sendOtp = async (req, res, next) => {
+  try {
+    const { email } = req.body;
+    if (!email || !/\S+@\S+\.\S+/.test(email)) {
+      return res.status(400).json({ success: false, message: 'Valid email is required' });
+    }
+
+    const existing = await User.findOne({ email });
+    if (existing) {
+      return res.status(400).json({ success: false, message: 'Email already registered' });
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString(); // 6-digit
+    const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
+
+    otpStore.set(email, { otp, expiresAt, verified: false });
+
+    const transporter = getTransporter();
+    await transporter.sendMail({
+      from: `"Youth Poetry" <${process.env.EMAIL_USER}>`,
+      to: email,
+      subject: 'Youth Poetry — Email Verification OTP',
+      html: `
+        <div style="font-family:Inter,sans-serif;max-width:480px;margin:0 auto;background:#0d0b1a;border-radius:16px;padding:36px;color:#fff;">
+          <h2 style="font-family:Georgia,serif;color:#c9a84c;margin-bottom:8px;">Youth Poetry 🪶</h2>
+          <p style="color:rgba(255,255,255,0.7);margin-bottom:28px;">Use the OTP below to verify your email address. It expires in <strong>10 minutes</strong>.</p>
+          <div style="background:rgba(255,255,255,0.08);border:1px solid rgba(201,168,76,0.3);border-radius:12px;padding:24px;text-align:center;margin-bottom:24px;">
+            <span style="font-size:36px;font-weight:700;letter-spacing:12px;color:#c9a84c;">${otp}</span>
+          </div>
+          <p style="color:rgba(255,255,255,0.4);font-size:12px;">If you didn't request this, ignore this email.</p>
+        </div>
+      `,
+    });
+
+    res.status(200).json({ success: true, message: 'OTP sent to your email' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @route  POST /api/auth/verify-otp
+exports.verifyOtp = async (req, res, next) => {
+  try {
+    const { email, otp } = req.body;
+    if (!email || !otp) {
+      return res.status(400).json({ success: false, message: 'Email and OTP are required' });
+    }
+
+    const record = otpStore.get(email);
+
+    if (!record) {
+      return res.status(400).json({ success: false, message: 'OTP not found. Please request a new one.' });
+    }
+    if (Date.now() > record.expiresAt) {
+      otpStore.delete(email);
+      return res.status(400).json({ success: false, message: 'OTP expired. Please request a new one.' });
+    }
+    if (record.otp !== otp.toString()) {
+      return res.status(400).json({ success: false, message: 'Invalid OTP. Please try again.' });
+    }
+
+    // Mark as verified
+    otpStore.set(email, { ...record, verified: true });
+
+    res.status(200).json({ success: true, message: 'Email verified successfully' });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // Generate JWT
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRE || '7d' });
@@ -43,6 +125,12 @@ exports.register = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Please fill all required fields' });
     }
 
+    // Check OTP was verified
+    const otpRecord = otpStore.get(email);
+    if (!otpRecord || !otpRecord.verified) {
+      return res.status(400).json({ success: false, message: 'Email not verified. Please verify your email with OTP first.' });
+    }
+
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({ success: false, message: 'Email already registered' });
@@ -50,25 +138,11 @@ exports.register = async (req, res, next) => {
 
     const userData = { firstName, middleName, lastName, email, password, penName, mobile, gender };
 
-    // Handle document upload (optional)
-    if (req.file && req.file.buffer) {
-      try {
-        const result = await uploadToCloudinary(req.file.buffer, {
-          folder: 'youth_poetry/documents',
-          resource_type: 'raw',
-        });
-        userData.document = {
-          type: req.body.documentType,
-          url: result.secure_url,
-          publicId: result.public_id,
-        };
-      } catch (uploadErr) {
-        console.error('Document upload failed (non-fatal):', uploadErr.message);
-        // Don't block registration if doc upload fails
-      }
-    }
-
     const user = await User.create(userData);
+
+    // Clear OTP after successful registration
+    otpStore.delete(email);
+
     sendTokenResponse(user, 201, res);
   } catch (err) {
     console.error('Register error:', err.message, err.stack);
