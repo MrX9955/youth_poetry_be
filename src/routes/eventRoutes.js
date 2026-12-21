@@ -66,7 +66,7 @@ router.get('/dashboard', route(async (req,res) => {
       _id:e.id, name:e.name, start:e.start, own,
       registered:e.registrations.some(r => String(r.user) === id),
       count:own ? e.registrations.length : undefined,
-      invitations:invites.map(i => ({ name:label(i.user), status:i.status, responded:i.responded }))
+      invitations:invites.map(i => ({ userId:own ? i.user.id : undefined, name:label(i.user), status:i.status, responded:i.responded }))
     };
   }) });
 }));
@@ -119,7 +119,7 @@ router.post('/:id/register',route(async (req,res) => {
 router.get('/:id/attendees',route(async (req,res) => {
   const event = await Event.findOne({_id:req.params.id,host:req.user._id}).select('registrations');
   if (!event) return fail(res,'Event unavailable.',404);
-  res.json({attendees:event.registrations.map(({name,email,mobile})=>({name,email,mobile}))});
+  res.json({attendees:event.registrations.map(({user,name,email,mobile})=>({userId:String(user),name,email,mobile}))});
 }));
 
 module.exports = router;
