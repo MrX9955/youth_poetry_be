@@ -13,6 +13,7 @@ const Event = mongoose.model('Event', new mongoose.Schema({
   address: { type: String, required: true, maxlength: 300 },
   poster: { type: String, required: true },
   start: { type: Date, required: true, index: true },
+  end: { type: Date, required: true, index: true },
   invitations: [{ user: userRef, status: { type: String, enum: ['pending','accepted','declined'], default: 'pending' }, responded: Date }],
   registrations: [{ user: userRef, name: String, email: String, mobile: String }]
 }, { timestamps: true }));
@@ -21,7 +22,9 @@ const route = fn => (req, res, next) => fn(req, res).catch(next);
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const label = u => u.penName || [u.firstName, u.lastName].filter(Boolean).join(' ');
 const upcoming = () => ({ start: { $gt: new Date() } });
-const fields = 'name poster address start host createdAt';
+// Until an organiser supplies an end, retain the old cutoff for legacy events.
+const visibleEvents = () => ({ $or: [{ end: { $gt: new Date() } }, { end: null, ...upcoming() }] });
+const fields = 'name poster address start end host createdAt';
 const authorFields = 'firstName lastName penName';
 const fail = (res, message, status = 400) => res.status(status).json({ message });
 const site = (process.env.FRONTEND_URL || process.env.CLIENT_URL || 'https://youth-poetry-fe.vercel.app').split(',')[0].replace(/\/$/, '');
@@ -38,7 +41,7 @@ async function notify(recipient, event, message) {
       from: { name: 'Youth Poetry', address: process.env.EMAIL_USER },
       to: { address: recipient.email },
       subject: 'Youth Poetry — Event update',
-      text: [message, event.name, event.start.toUTCString(), event.address,
+      text: [message, event.name, event.start.toUTCString(), ...(event.end ? ['Ends ' + event.end.toUTCString()] : []), event.address,
         'Open Youth Poetry to view the event:', site + '/events?event=' + event.id].join('\n')
     });
     return true;
@@ -49,21 +52,21 @@ async function notify(recipient, event, message) {
 }
 
 router.get('/', route(async (req,res) => {
-  const events = await Event.find(upcoming()).select(fields).populate('host',authorFields).sort({start:1}).lean();
+  const events = await Event.find(visibleEvents()).select(fields).populate('host',authorFields).sort({start:1}).lean();
   res.json({ events });
 }));
 
 router.use(protect);
 router.get('/dashboard', route(async (req,res) => {
   const id = req.user.id;
-  const events = await Event.find({ ...upcoming(), $or: [
+  const events = await Event.find({ $and: [visibleEvents()], $or: [
     {host:id}, {'invitations.user':id}, {'registrations.user':id}
   ] }).select(fields + ' invitations registrations.user').populate('invitations.user',authorFields).sort({start:1});
   res.json({ events: events.map(e => {
     const own = String(e.host) === id;
     const invites = e.invitations.filter(i => i.user && (own || i.user.id === id));
     return {
-      _id:e.id, name:e.name, start:e.start, own,
+      _id:e.id, name:e.name, start:e.start, end:e.end, own,
       registered:e.registrations.some(r => String(r.user) === id),
       count:own ? e.registrations.length : undefined,
       invitations:invites.map(i => ({ userId:own ? i.user.id : undefined, name:label(i.user), status:i.status, responded:i.responded }))
@@ -76,8 +79,10 @@ router.post('/', rateLimit({ windowMs:3600000, max:10, keyGenerator:req=>req.use
   uploadImage.single('poster'), route(async (req,res) => {
     const name = clean(req.body.name), address = clean(req.body.address);
     const start = new Date(clean(req.body.start));
+    const end = new Date(clean(req.body.end));
     if (!name || name.length > 100 || !address || address.length > 300 || !(start > new Date()) || !req.file)
       return fail(res,'Add an event name, future date and time, address and poster.');
+    if (!(end > start)) return fail(res,'End date and time must be after the start.');
     if (req.file.size > 4 * 1024 * 1024) return fail(res,'Choose a poster up to 4 MB.');
     let ids;
     try { ids = JSON.parse(req.body.invitees || '[]'); } catch { return fail(res,'Invalid invitees.'); }
@@ -86,13 +91,23 @@ router.post('/', rateLimit({ windowMs:3600000, max:10, keyGenerator:req=>req.use
     const poets = await User.find({ _id:{$in:ids,$ne:req.user._id}, isActive:true }).select('email');
     if (poets.length !== ids.length) return fail(res,'Check the selected poets.');
     const image = await uploadToCloudinary(req.file.buffer,{folder:'youth_poetry/events',resource_type:'image',allowed_formats:['jpg','png','webp','gif']});
-    const event = await Event.create({name,address,start,poster:image.secure_url,host:req.user._id,
+    const event = await Event.create({name,address,start,end,poster:image.secure_url,host:req.user._id,
       invitations:poets.map(p => ({user:p._id}))});
     const sent = await Promise.all(poets.map(p => notify(p,event,label(req.user)+' invited you to an event.')));
     res.status(201).json({id:event.id, failedEmails:sent.filter(ok=>!ok).length});
   }));
 
 router.param('id',(req,res,next,id)=> /^[a-f\d]{24}$/i.test(id) ? next() : fail(res,'Invalid event.'));
+router.put('/:id/end',route(async (req,res) => {
+  const end = new Date(clean(req.body.end));
+  if (!(end > new Date())) return fail(res,'Select a future end date and time.');
+  const result = await Event.updateOne({
+    _id:req.params.id, host:req.user._id, end:null, start:{$gt:new Date(), $lt:end}
+  }, {$set:{end}});
+  if (!result.modifiedCount) return fail(res,'Check the event and select an end later than the start.',409);
+  res.json({end});
+}));
+
 router.put('/:id/respond',route(async (req,res) => {
   const {status} = req.body;
   if (!['accepted','declined'].includes(status)) return fail(res,'Invalid response.');
