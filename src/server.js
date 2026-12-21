@@ -112,6 +112,7 @@ app.use('/api/posts',   apiLimiter, postRoutes);
 app.use('/api/videos',  apiLimiter, videoRoutes);
 app.use('/api/feed',     apiLimiter, feedRoutes);
 app.use('/api/messages', apiLimiter, messageRoutes);
+app.use('/api/events', apiLimiter, require('./routes/eventRoutes'));
 app.use('/api',         feedbackRoutes);
 
 // ── Health check ──────────────────────────────────────────────
