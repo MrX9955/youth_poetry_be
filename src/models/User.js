@@ -9,7 +9,7 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: {
       type: String,
-      minlength: 6,
+      minlength: 8,
       select: false, // never returned in queries unless explicitly requested
     },
     penName: { type: String, trim: true, unique: true, sparse: true },
