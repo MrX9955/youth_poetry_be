@@ -4,7 +4,7 @@ const ReadingPosition = require('../models/ReadingPosition');
 // Use the id as a tie-breaker when several posts share a timestamp.
 function findPiece(cursor, direction = -1) {
   const op = direction === 1 ? '$gt' : '$lt';
-  const query = { isPublished: true };
+  const query = { isPublished: true, type: { $in: ['text', 'image'] } };
   if (cursor) {
     query.$or = [
       { createdAt: { [op]: cursor.time } },
