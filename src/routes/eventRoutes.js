@@ -1,4 +1,5 @@
 const router = require('express').Router();
+const { normalizeMobile } = require('../middleware/mobile');
 const { createHash } = require('crypto');
 const mongoose = require('mongoose');
 const mailer = require('nodemailer');
@@ -166,8 +167,8 @@ router.put('/:id/respond',route(async (req,res) => {
 }));
 
 router.post('/:id/register',route(async (req,res) => {
-  const name = clean(req.body.name), mobile = clean(req.body.mobile).replace(/[ ()-]/g,'');
-  if (!name || name.length > 100 || !/^\+?\d{8,15}$/.test(mobile) || !req.user.email)
+  const name = clean(req.body.name), mobile = normalizeMobile(req.body.mobile);
+  if (!name || name.length > 100 || !mobile || !req.user.email)
     return fail(res,'Enter a name and a valid mobile number.');
   const result = await Event.updateOne({_id:req.params.id,...upcoming(),host:{$ne:req.user._id},
     'registrations.user':{$ne:req.user._id}},
