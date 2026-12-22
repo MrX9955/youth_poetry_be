@@ -7,11 +7,12 @@ const {
   sendOtp, verifyOtp,
 } = require('../controllers/authController');
 const { protect } = require('../middleware/auth');
+const validatePassword = require('../middleware/password');
 const { uploadDocument, uploadImage } = require('../config/cloudinary');
 
 router.post('/send-otp', sendOtp);
 router.post('/verify-otp', verifyOtp);
-router.post('/register', register);
+router.post('/register', validatePassword('password'), register);
 router.post('/login', login);
 router.post('/google', googleLogin);
 router.post('/google-signup', googleSignup);
@@ -22,7 +23,7 @@ router.get('/profile/:id', protect, getUserProfile);
 router.put('/follow/:id', protect, toggleFollow);
 router.put('/profile', protect, uploadImage.single('avatar'), updateProfile);
 router.post('/forgot-password', forgotPassword);
-router.put('/reset-password/:token', resetPassword);
-router.put('/change-password', protect, changePassword);
+router.put('/reset-password/:token', validatePassword('password'), resetPassword);
+router.put('/change-password', protect, validatePassword('newPassword'), changePassword);
 
 module.exports = router;
