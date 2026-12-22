@@ -25,5 +25,6 @@ const postSchema = new mongoose.Schema(
 
 // Text index for search
 postSchema.index({ title: 'text', content: 'text', tags: 'text' });
+postSchema.index({ isPublished: 1, createdAt: -1, _id: -1 });
 
 module.exports = mongoose.model('Post', postSchema);
