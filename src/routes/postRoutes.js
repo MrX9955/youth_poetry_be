@@ -10,6 +10,7 @@ const { nextReading, previousReading, readingHistory } = require('../controllers
 const { uploadPDF: pdfUpload, uploadImage: imgUpload } = require('../config/cloudinary');
 
 router.get('/', getAllPosts);
+router.use('/:id/comments', require('./commentRoutes'));
 router.get('/my', protect, getMyPosts);
 router.get('/reading/previous/:id', protect, previousReading);
 router.get('/reading/history', protect, readingHistory);

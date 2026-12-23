@@ -6,6 +6,7 @@ const messageSchema = new mongoose.Schema(
     receiver: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     text:     { type: String, required: true, trim: true, maxlength: 2000 },
     read:     { type: Boolean, default: false },
+    editedAt: Date,
   },
   { timestamps: true }
 );

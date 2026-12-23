@@ -144,12 +144,22 @@ exports.updatePost = async (req, res, next) => {
     if (post.author.toString() !== req.user._id.toString()) {
       return res.status(403).json({ success: false, message: 'Not authorized' });
     }
+    if (post.type !== 'text') return res.status(400).json({ message: 'Only text posts can be edited.' });
     const { title, content, tags } = req.body;
-    if (title) post.title = title;
-    if (content) post.content = content;
-    if (tags) post.tags = tags.split(',').map((t) => t.trim());
+    if (typeof content !== 'string' || !content.trim() ||
+        (title !== undefined && (typeof title !== 'string' || title.trim().length > 200)) ||
+        (tags !== undefined && typeof tags !== 'string')) {
+      return res.status(400).json({ message: 'Enter text and a title of at most 200 characters.' });
+    }
+    const [piece] = await continuousPosts([post.toObject()], new Map(), true);
+    if (!piece) return res.status(409).json({ message: 'Open the complete poem in My Files.' });
+    // Keep the original page titles as grouping keys. Page one holds the full revision.
+    if (piece.pageIds) post.mergedTitle = title ?? piece.title;
+    else if (title !== undefined) post.title = title;
+    post.content = content;
+    if (tags !== undefined) post.tags = tags.split(',').map(t => t.trim()).filter(Boolean);
     await post.save();
-    res.status(200).json({ success: true, post });
+    res.json({ success: true, post: { ...post.toObject(), title: post.mergedTitle ?? post.title } });
   } catch (err) {
     next(err);
   }

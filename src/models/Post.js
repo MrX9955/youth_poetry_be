@@ -9,6 +9,7 @@ const postSchema = new mongoose.Schema(
       required: true,
     },
     title: { type: String, trim: true, maxlength: 200 },
+    mergedTitle: { type: String, trim: true, maxlength: 200 },
     content: { type: String, trim: true }, // for text posts
     fileUrl: { type: String },             // for pdf / image
     filePublicId: { type: String },        // cloudinary public_id for deletion

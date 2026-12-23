@@ -11,19 +11,43 @@ exports.getConversation = async (req, res, next) => {
     // Mark all messages from other→me as read
     await Message.updateMany({ sender: other, receiver: me, read: false }, { read: true });
 
-    const messages = await Message.find({
+    const query = {
       $or: [
         { sender: me,    receiver: other },
         { sender: other, receiver: me    },
       ],
-    })
-      .sort({ createdAt: 1 })
-      .limit(100);
+    };
+    if (req.query.before) {
+      if (!/^[a-f\d]{24}$/i.test(req.query.before)) return res.sendStatus(400);
+      const cursor = await Message.findOne({ ...query, _id: req.query.before }).select('createdAt');
+      if (!cursor) return res.sendStatus(404);
+      query.$and = [{ $or: [
+        { createdAt: { $lt: cursor.createdAt } },
+        { createdAt: cursor.createdAt, _id: { $lt: cursor._id } },
+      ] }];
+    }
+    const messages = await Message.find(query)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(101);
 
-    res.status(200).json({ success: true, messages });
+    res.json({ success: true, messages: messages.slice(0, 100).reverse(), more: messages.length > 100 });
   } catch (err) {
     next(err);
   }
+};
+
+exports.editMessage = async (req, res, next) => {
+  try {
+    const text = req.body?.text;
+    if (typeof text !== 'string' || !text.trim() || text.trim().length > 2000) {
+      return res.status(400).json({ message: 'Enter a message of up to 2000 characters.' });
+    }
+    const message = await Message.findOneAndUpdate(
+      { _id: req.params.id, sender: req.user._id },
+      { text: text.trim(), editedAt: new Date() }, { new: true, runValidators: true });
+    if (!message) return res.status(404).json({ message: 'Message unavailable.' });
+    res.json({ message });
+  } catch (err) { next(err); }
 };
 
 // @route  POST /api/messages/:userId
