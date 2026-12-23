@@ -50,6 +50,43 @@ async function choose(position, limit) {
   return batch.slice(0, limit);
 }
 
+// Moving backward must not advance the reader's new-post cursor.
+exports.previousReading = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!/^[a-f\d]{24}$/i.test(id)) return res.status(400).json({ message: 'Invalid post ID' });
+    const current = await Post.findById(id).select('createdAt').lean();
+    const posts = await findPieces(current && mark(current), 1, 5);
+    if (current && posts.length < 5) {
+      const start = await findPieces(null, 1, 5 - posts.length);
+      for (const post of start) {
+        if (post._id.equals(current._id)) break;
+        posts.push(post);
+      }
+    }
+    res.json({ posts });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// Restore the small slice evicted from the browser during a long backward run.
+exports.readingHistory = async (req, res, next) => {
+  try {
+    const ids = String(req.query.ids || '').split(',');
+    if (ids.length > 5 || ids.some(id => !/^[a-f\d]{24}$/.test(id))) {
+      return res.status(400).json({ message: 'Invalid post IDs' });
+    }
+    const posts = await Post.find({ _id: { $in: ids }, isPublished: true, type: { $in: ['text', 'image'] } })
+      .select('author title content tags type fileUrl createdAt')
+      .populate('author', 'firstName penName').lean();
+    const byId = new Map(posts.map(post => [String(post._id), post]));
+    res.json({ posts: ids.map(id => byId.get(id)).filter(Boolean) });
+  } catch (err) {
+    next(err);
+  }
+};
+
 exports.nextReading = async (req, res, next) => {
   try {
     const _id = req.user._id;

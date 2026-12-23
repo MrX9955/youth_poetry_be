@@ -6,11 +6,13 @@ const {
   updatePost, deletePost, toggleLike,
 } = require('../controllers/postController');
 const { protect } = require('../middleware/auth');
-const { nextReading } = require('../controllers/readingController');
+const { nextReading, previousReading, readingHistory } = require('../controllers/readingController');
 const { uploadPDF: pdfUpload, uploadImage: imgUpload } = require('../config/cloudinary');
 
 router.get('/', getAllPosts);
 router.get('/my', protect, getMyPosts);
+router.get('/reading/previous/:id', protect, previousReading);
+router.get('/reading/history', protect, readingHistory);
 router.get('/:id', getPost);
 
 router.post('/text', protect, createTextPost);
