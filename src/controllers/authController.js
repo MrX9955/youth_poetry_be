@@ -378,9 +378,11 @@ exports.getUserProfile = async (req, res, next) => {
     const Video = require('../models/Video');
 
     // All post types visible on profile (including PDF)
-    const posts = await Post.find({ author: req.params.id, isPublished: true })
-      .select('type title content fileUrl thumbnail tags likes views createdAt')
-      .sort({ createdAt: -1 });
+    const continuousPosts = require('../models/continuousPosts');
+    const rows = await Post.find({ author: req.params.id, isPublished: true })
+      .select('author type title content fileUrl thumbnail tags likes views createdAt')
+      .sort({ createdAt: -1 }).lean();
+    const posts = await continuousPosts(rows);
 
     const videos = await Video.find({ author: req.params.id, isPublished: true })
       .select('title description videoUrl thumbnail tags likes views createdAt')

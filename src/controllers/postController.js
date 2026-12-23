@@ -1,4 +1,5 @@
 const Post = require('../models/Post');
+const continuousPosts = require('../models/continuousPosts');
 const { cloudinary, uploadToCloudinary } = require('../config/cloudinary');
 
 // @route  POST /api/posts/text
@@ -88,9 +89,11 @@ exports.getMyPosts = async (req, res, next) => {
     const query = { author: req.user._id };
     if (type) query.type = type;
 
-    const posts = await Post.find(query)
+    const rows = await Post.find(query)
       .populate('author', 'firstName lastName penName avatar')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 }).lean();
+    const posts = type === 'text' && req.query.group === 'poem'
+      ? await continuousPosts(rows, new Map(), true) : rows;
 
     res.status(200).json({ success: true, count: posts.length, posts });
   } catch (err) {
@@ -159,6 +162,16 @@ exports.deletePost = async (req, res, next) => {
     if (!post) return res.status(404).json({ success: false, message: 'Post not found' });
     if (post.author.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
       return res.status(403).json({ success: false, message: 'Not authorized' });
+    }
+    if (req.body?.pageIds) {
+      const [poem] = await continuousPosts([post.toObject()], new Map(), true);
+      const ids = req.body.pageIds;
+      if (!poem?.pageIds || !Array.isArray(ids) || ids.length !== poem.pageIds.length ||
+          !poem.pageIds.every((id, i) => String(id) === ids[i])) {
+        return res.status(409).json({ success: false, message: 'Poem changed. Refresh your files and try again.' });
+      }
+      await Post.deleteMany({ author: post.author, type: 'text', _id: { $in: poem.pageIds } });
+      return res.json({ success: true, message: 'Poem deleted' });
     }
     if (post.filePublicId) {
       const resourceType = post.type === 'pdf' ? 'raw' : 'image';
