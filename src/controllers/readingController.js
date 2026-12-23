@@ -2,7 +2,7 @@ const Post = require('../models/Post');
 const ReadingPosition = require('../models/ReadingPosition');
 
 // Use the id as a tie-breaker when several posts share a timestamp.
-function findPieces(cursor, direction, limit) {
+function findRows(cursor, direction, limit) {
   const op = direction === 1 ? '$gt' : '$lt';
   const query = { isPublished: true, type: { $in: ['text', 'image'] } };
   if (cursor) {
@@ -19,6 +19,48 @@ function findPieces(cursor, direction, limit) {
 }
 
 const mark = post => ({ time: post.createdAt, post: post._id });
+
+// Older editors published one record per page. Only combine complete,
+// sequential runs from the same author, leaving the stored originals intact.
+async function continuousPosts(rows, resolved = new Map()) {
+  const result = [];
+  for (const row of rows) {
+    const id = String(row._id);
+    const match = row.type === 'text' && row.title?.match(/^(.*)\(Page (\d+) of (\d+)\)$/);
+    const count = match && Number(match[3]);
+    if (row.author && count >= 2 && count <= 100 && !resolved.has(id)) {
+      const titles = Array.from({length: count}, (_, i) => match[1] + '(Page ' + (i+1) + ' of ' + count + ')');
+      const time = row.createdAt.getTime();
+      const pages = await Post.find({
+        author: row.author._id, isPublished: true, type: 'text', title: { $in: titles },
+        createdAt: { $gte: new Date(time - 300000), $lte: new Date(time + 300000) },
+      }).select('title content createdAt').sort({createdAt: 1, _id: 1}).limit(count + 1).lean();
+      if (pages.length === count && pages.every((p,i) => p.title === titles[i]) &&
+          pages[count-1].createdAt - pages[0].createdAt <= 300000) {
+        for (const page of pages) resolved.set(String(page._id), null);
+        resolved.set(String(pages[0]._id), {
+          title: match[1].trim(), content: pages.map(p => p.content).join('\n\n'),
+        });
+      }
+    }
+    if (!resolved.has(id)) result.push(row);
+    else if (resolved.get(id)) result.push({ ...row, ...resolved.get(id) });
+  }
+  return result;
+}
+
+async function findPieces(cursor, direction, limit) {
+  const pieces = [];
+  const resolved = new Map();
+  while (pieces.length < limit) {
+    const size = pieces.length || resolved.size ? Math.max(10, limit) : limit;
+    const rows = await findRows(cursor, direction, size);
+    pieces.push(...await continuousPosts(rows, resolved));
+    if (rows.length < size) break;
+    cursor = mark(rows[rows.length - 1]);
+  }
+  return pieces.slice(0, limit);
+}
 
 // Fetch a short window, but only advance the cursor for the displayed post.
 async function choose(position, limit) {
@@ -80,7 +122,7 @@ exports.readingHistory = async (req, res, next) => {
     const posts = await Post.find({ _id: { $in: ids }, isPublished: true, type: { $in: ['text', 'image'] } })
       .select('author title content tags type fileUrl createdAt')
       .populate('author', 'firstName penName').lean();
-    const byId = new Map(posts.map(post => [String(post._id), post]));
+    const byId = new Map((await continuousPosts(posts)).map(post => [String(post._id), post]));
     res.json({ posts: ids.map(id => byId.get(id)).filter(Boolean) });
   } catch (err) {
     next(err);
